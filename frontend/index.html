@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 问答助手</title>
+    <!-- React 18 CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: #f5f5f5;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+
+        .title {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+            font-size: 28px;
+        }
+
+        .input-section {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .input-box {
+            flex: 1;
+            padding: 12px 16px;
+            font-size: 16px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            outline: none;
+        }
+
+        .input-box:focus {
+            border-color: #4a90d9;
+        }
+
+        .input-box:disabled {
+            background-color: #f0f0f0;
+        }
+
+        .submit-btn {
+            padding: 12px 24px;
+            font-size: 16px;
+            background-color: #4a90d9;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+        }
+
+        .submit-btn:hover:not(:disabled) {
+            background-color: #3a7bc8;
+        }
+
+        .submit-btn:disabled {
+            background-color: #a0c4e8;
+            cursor: not-allowed;
+        }
+
+        .result-section {
+            background-color: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            min-height: 200px;
+        }
+
+        .result-title {
+            font-size: 18px;
+            color: #666;
+            margin-bottom: 15px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #eee;
+        }
+
+        .qa-item {
+            margin-bottom: 15px;
+            padding: 12px;
+            background-color: #f9f9f9;
+            border-radius: 6px;
+        }
+
+        .question {
+            color: #4a90d9;
+            font-weight: 500;
+            margin-bottom: 8px;
+        }
+
+        .answer {
+            color: #666;
+            white-space: pre-wrap;
+            line-height: 1.6;
+        }
+
+        .answer.loading {
+            color: #999;
+            font-style: italic;
+        }
+
+        .answer.error {
+            color: #e74c3c;
+        }
+
+        .placeholder {
+            color: #999;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .loading-spinner {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid #ddd;
+            border-top-color: #4a90d9;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState } = React;
+
+        // API 配置
+        const API_BASE_URL = 'http://localhost:5000';
+
+        function App() {
+            const [inputValue, setInputValue] = useState('');
+            const [qaList, setQaList] = useState([]);
+            const [isLoading, setIsLoading] = useState(false);
+
+            const handleSubmit = async () => {
+                if (inputValue.trim() === '' || isLoading) return;
+                
+                const question = inputValue.trim();
+                const qaId = Date.now();
+                
+                // 先添加问题到列表，显示加载状态
+                const newQA = {
+                    id: qaId,
+                    question: question,
+                    answer: null,
+                    isLoading: true,
+                    isError: false
+                };
+                
+                setQaList(prev => [...prev, newQA]);
+                setInputValue('');
+                setIsLoading(true);
+
+                try {
+                    // 调用后端 API
+                    const response = await fetch(`${API_BASE_URL}/api/ask`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                        },
+                        body: JSON.stringify({ question: question })
+                    });
+
+                    const data = await response.json();
+
+                    // 更新问答结果
+                    setQaList(prev => prev.map(qa => 
+                        qa.id === qaId 
+                            ? {
+                                ...qa,
+                                answer: data.success ? data.answer : `错误: ${data.error}`,
+                                isLoading: false,
+                                isError: !data.success
+                            }
+                            : qa
+                    ));
+                } catch (error) {
+                    // 网络错误或其他异常
+                    setQaList(prev => prev.map(qa => 
+                        qa.id === qaId 
+                            ? {
+                                ...qa,
+                                answer: `网络错误: ${error.message}。请确保后端服务器已启动 (python api.py)`,
+                                isLoading: false,
+                                isError: true
+                            }
+                            : qa
+                    ));
+                } finally {
+                    setIsLoading(false);
+                }
+            };
+
+            const handleKeyPress = (e) => {
+                if (e.key === 'Enter' && !isLoading) {
+                    handleSubmit();
+                }
+            };
+
+            return (
+                <div className="container">
+                    <h1 className="title">AI 问答助手</h1>
+                    
+                    <div className="input-section">
+                        <input
+                            type="text"
+                            className="input-box"
+                            placeholder="请输入您的问题..."
+                            value={inputValue}
+                            onChange={(e) => setInputValue(e.target.value)}
+                            onKeyPress={handleKeyPress}
+                            disabled={isLoading}
+                        />
+                        <button 
+                            className="submit-btn" 
+                            onClick={handleSubmit}
+                            disabled={isLoading || inputValue.trim() === ''}
+                        >
+                            {isLoading ? '处理中...' : '提交问题'}
+                        </button>
+                    </div>
+
+                    <div className="result-section">
+                        <div className="result-title">问答记录</div>
+                        {qaList.length === 0 ? (
+                            <div className="placeholder">
+                                暂无问答记录，请在上方输入框中输入问题并点击提交
+                            </div>
+                        ) : (
+                            qaList.map((qa) => (
+                                <div key={qa.id} className="qa-item">
+                                    <div className="question">Q: {qa.question}</div>
+                                    <div className={`answer ${qa.isLoading ? 'loading' : ''} ${qa.isError ? 'error' : ''}`}>
+                                        {qa.isLoading ? (
+                                            <><span className="loading-spinner"></span>AI 正在思考中...</>
+                                        ) : (
+                                            <>A: {qa.answer}</>
+                                        )}
+                                    </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
